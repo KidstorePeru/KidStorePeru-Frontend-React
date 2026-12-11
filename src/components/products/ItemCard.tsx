@@ -3,6 +3,7 @@ import { ShopEntry } from "../../pages/ProductsPage";
 import useShopCountdown from "../../hooks/useShopCountdown";
 import { formatSoles, RATE_LABEL } from "../../lib/pricing";
 import { VBUCK_ICON } from "../../lib/assets";
+import { Plus, Check } from "lucide-react";
 
 // Gradientes de fallback por rareza
 const rarityGradients: Record<string, [string, string]> = {
@@ -38,11 +39,15 @@ const CardTimer: React.FC = () => {
 
 interface Props {
   item: ShopEntry;
-  selected?: boolean;
+  /** The item is in the order being put together. */
+  inCart?: boolean;
+  /** Gift this item now (on its own). */
   onClick?: (item: ShopEntry) => void;
+  /** Add the item to the order, or take it out. */
+  onToggleCart?: (item: ShopEntry) => void;
 }
 
-const ItemCard: React.FC<Props> = ({ item, onClick }) => {
+const ItemCard: React.FC<Props> = ({ item, inCart = false, onClick, onToggleCart }) => {
   const d = item.itemDisplay;
 
   // Los colores vienen de entry.colors con # prefijado desde ProductsPage
@@ -71,7 +76,8 @@ const ItemCard: React.FC<Props> = ({ item, onClick }) => {
         borderRadius: "12px",
         overflow: "hidden",
         cursor: "pointer",
-        border: `1px solid ${borderColor}66`,
+        border: inCart ? "2px solid var(--accent)" : `1px solid ${borderColor}66`,
+        boxShadow: inCart ? "0 0 0 3px var(--accent-border)" : "none",
         background: cardBg,
         transition: "transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease",
         fontFamily: "'Manrope', sans-serif",
@@ -81,14 +87,14 @@ const ItemCard: React.FC<Props> = ({ item, onClick }) => {
       onMouseEnter={e => {
         const el = e.currentTarget as HTMLElement;
         el.style.transform = "translateY(-3px) scale(1.015)";
-        el.style.boxShadow = `0 10px 28px ${borderColor}55`;
-        el.style.borderColor = `${borderColor}cc`;
+        el.style.boxShadow = inCart ? "0 0 0 3px var(--accent-border)" : `0 10px 28px ${borderColor}55`;
+        if (!inCart) el.style.borderColor = `${borderColor}cc`;
       }}
       onMouseLeave={e => {
         const el = e.currentTarget as HTMLElement;
         el.style.transform = "translateY(0) scale(1)";
-        el.style.boxShadow = "none";
-        el.style.borderColor = `${borderColor}66`;
+        el.style.boxShadow = inCart ? "0 0 0 3px var(--accent-border)" : "none";
+        if (!inCart) el.style.borderColor = `${borderColor}66`;
       }}
     >
       {/* Zona imagen */}
@@ -149,6 +155,28 @@ const ItemCard: React.FC<Props> = ({ item, onClick }) => {
         }}>
           {d.rarity}
         </div>
+
+        {/* Añadir al pedido — arriba derecha */}
+        {onToggleCart && (
+          <button
+            onClick={e => { e.stopPropagation(); onToggleCart(item); }}
+            aria-pressed={inCart}
+            aria-label={inCart ? `Quitar ${d.name} del pedido` : `Añadir ${d.name} al pedido`}
+            title={inCart ? "Quitar del pedido" : "Añadir al pedido (para enviar varios juntos)"}
+            style={{
+              position: "absolute", zIndex: 3, top: "6px", right: "6px",
+              width: "28px", height: "28px", borderRadius: "50%",
+              display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer",
+              background: inCart ? "var(--accent)" : "rgba(0,0,0,0.6)",
+              border: inCart ? "2px solid #fff" : "1px solid rgba(255,255,255,0.35)",
+              backdropFilter: "blur(4px)", transition: "transform 0.12s, background 0.15s",
+            }}
+            onMouseEnter={e => (e.currentTarget as HTMLElement).style.transform = "scale(1.1)"}
+            onMouseLeave={e => (e.currentTarget as HTMLElement).style.transform = "scale(1)"}
+          >
+            {inCart ? <Check size={15} color="#fff" strokeWidth={3} /> : <Plus size={15} color="#fff" strokeWidth={2.5} />}
+          </button>
+        )}
 
         {/* Timer — abajo derecha */}
         <div style={{

@@ -9,6 +9,7 @@ import Notice from "../common/Notice";
 import usePolling from "../../hooks/usePolling";
 import usePageTitle from "../../hooks/usePageTitle";
 import { Gamepad2, Plus } from "lucide-react";
+import { useAccountAlerts } from "./AccountAlerts";
 
 const ff = "'Manrope', sans-serif";
 
@@ -27,20 +28,24 @@ const AccountsView: React.FC<Props> = ({ endpoint, admin = false }) => {
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [notice, setNotice] = useState<{ type: "error" | "ok"; text: string } | null>(null);
+  const { version, report, refresh: refreshAlerts } = useAccountAlerts();
 
   const fetchAccounts = useCallback(async () => {
     try {
       const res = await api.get(endpoint);
       const data: rawAccountResponse = res.data;
-      setAccounts(data?.success && data.gameAccounts?.length ? data.gameAccounts.map(mapAccount) : []);
+      const list = data?.success && data.gameAccounts?.length ? data.gameAccounts.map(mapAccount) : [];
+      setAccounts(list);
+      report(list);
     } catch (err) {
       console.error("Error fetching Fortnite accounts", err);
     } finally {
       setLoading(false);
     }
-  }, [endpoint]);
+  }, [endpoint, report]);
 
-  useEffect(() => { fetchAccounts(); }, [fetchAccounts]);
+  // Also after an account is linked again from the alert banner.
+  useEffect(() => { fetchAccounts(); }, [fetchAccounts, version]);
   // Shows what the backend has stored (it reads Epic on its own schedule).
   usePolling(fetchAccounts, 60_000);
 
@@ -49,6 +54,7 @@ const AccountsView: React.FC<Props> = ({ endpoint, admin = false }) => {
       await api.post("/disconnectfortniteaccount", { id: accountId });
       setNotice({ type: "ok", text: "Cuenta desvinculada." });
       fetchAccounts();
+      refreshAlerts();
     } catch (err) {
       console.error("Error deleting account", err);
       const msg = axios.isAxiosError(err) ? (err.response?.data?.error as string | undefined) : undefined;
@@ -63,7 +69,7 @@ const AccountsView: React.FC<Props> = ({ endpoint, admin = false }) => {
       {showAddModal && (
         <AddAccountModal
           onClose={() => setShowAddModal(false)}
-          onSuccess={() => { fetchAccounts(); setShowAddModal(false); }}
+          onSuccess={() => { fetchAccounts(); refreshAlerts(); setShowAddModal(false); }}
         />
       )}
 

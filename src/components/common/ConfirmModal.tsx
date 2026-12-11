@@ -7,6 +7,8 @@ interface Props {
   title: string;
   message: string;
   confirmLabel?: string;
+  /** Label of the button that closes without doing it. */
+  cancelLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -14,7 +16,7 @@ interface Props {
 const ff = "'Manrope', sans-serif";
 
 const ConfirmModal: React.FC<Props> = ({
-  title, message, confirmLabel = "Eliminar", onConfirm, onCancel
+  title, message, confirmLabel = "Eliminar", cancelLabel = "Cancelar", onConfirm, onCancel
 }) => {
   useEscapeKey(onCancel);
   return (
@@ -83,7 +85,7 @@ const ConfirmModal: React.FC<Props> = ({
           onMouseEnter={e => (e.currentTarget as HTMLElement).style.background = "var(--bg-card)"}
           onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = "transparent"}
         >
-          Cancelar
+          {cancelLabel}
         </button>
         <button onClick={onConfirm} style={{
           flex: 1, padding: "10px", borderRadius: "10px",

@@ -13,8 +13,9 @@ import { Link } from "react-router-dom";
 import {
   LayoutDashboard, Gift, TrendingUp,
   Coins, Users, Trophy, Clock, ChevronRight,
-  CheckCircle, RefreshCw, Link2Off,
+  CheckCircle, RefreshCw, Link2Off, CalendarClock,
 } from "lucide-react";
+import { useAccountAlerts } from "../components/accounts/AccountAlerts";
 
 const ff = "'Manrope', sans-serif";
 
@@ -23,7 +24,11 @@ interface Account { id:string; displayName:string; pavos:number; remainingGifts:
 interface Transaction {
   ID:string; ObjectStoreID:string; SenderName:string; ReceiverName:string;
   ObjectStoreName:string; FinalPrice:number; GiftImage:string; CreatedAt:string;
+  /** Customer's price saved with the sale (older sales: null). */
+  PriceCents?: number | null;
 }
+// Soles of one sale: its saved price, or its pavos at today's rate.
+const txCents = (t: Transaction) => t.PriceCents ?? pavosToCents(t.FinalPrice);
 
 const Sparkline: React.FC<{ data: number[]; color: string }> = ({ data, color }) => {
   if (data.length < 2) return null;
@@ -87,6 +92,7 @@ const DashboardPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date>(new Date());
   const token = Cookies.get("session");
+  const { scheduled } = useAccountAlerts();
 
   // Detectar si es admin desde el JWT — sin prop drilling
   const isAdmin = (() => {
@@ -137,7 +143,7 @@ const DashboardPage: React.FC = () => {
   const totalSlots = accounts.reduce((s,a) => s + (a.remainingGifts||0), 0);
   const totalVbucksSold = txs.reduce((s,t) => s + t.FinalPrice, 0);
   // Soles: each gift is priced (and rounded) on its own, as it is charged.
-  const sumCents = (list: Transaction[]) => list.reduce((s,t) => s + pavosToCents(t.FinalPrice), 0);
+  const sumCents = (list: Transaction[]) => list.reduce((s,t) => s + txCents(t), 0);
   const todayCents = sumCents(todayTxs);
   const soldCents = sumCents(txs);
 
@@ -212,7 +218,7 @@ const DashboardPage: React.FC = () => {
         {error && <Notice type="error" text={error} onClose={() => setError("")} />}
 
         {/* Stats */}
-        <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit, minmax(210px, 1fr))", gap:"12px", marginBottom:"16px" }}>
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fit, minmax(min(100%, 180px), 1fr))", gap:"12px", marginBottom:"16px" }}>
           <StatCard icon={<Gift size={18} color="#a78bfa" />} label="Regalos hoy"
             value={todayTxs.length.toString()}
             trend={`${todayTxs.length > yesterdayTxs.length ? "+" : ""}${todayTxs.length - yesterdayTxs.length} vs ayer`}
@@ -231,6 +237,12 @@ const DashboardPage: React.FC = () => {
             value={totalPavos.toLocaleString()}
             sub={totalPavos > 0 ? `≈ ${formatCents(pavosToCents(totalPavos))}` : undefined}
             accent="#fbbf24" />
+          <Link to={scheduled.failed > 0 ? "/scheduled?view=attention" : "/scheduled"} style={{ textDecoration:"none" }}>
+            <StatCard icon={<CalendarClock size={18} color="#0EA5E9" />} label="Regalos programados en espera"
+              value={scheduled.active.toString()}
+              trend={scheduled.failed > 0 ? `${scheduled.failed} por revisar` : scheduled.active > 0 ? "Se envían solos" : "Ninguno en espera"}
+              trendUp={scheduled.failed > 0 ? false : undefined} accent="#0EA5E9" />
+          </Link>
         </div>
 
         {/* Gráfico + Cuentas */}
@@ -378,7 +390,7 @@ const DashboardPage: React.FC = () => {
                     <div style={{ textAlign:"right", flexShrink:0 }}>
                       <p style={{ fontSize:"12px", fontWeight:700, color:getPriceColor(tx.FinalPrice), margin:0 }}>
                         {tx.FinalPrice.toLocaleString()}
-                        <span style={{ fontWeight:600, color:"var(--success)", marginLeft:"6px" }}>{formatCents(pavosToCents(tx.FinalPrice))}</span>
+                        <span style={{ fontWeight:600, color:"var(--success)", marginLeft:"6px" }}>{formatCents(txCents(tx))}</span>
                       </p>
                       <p style={{ fontSize:"10px", color:"var(--text-muted)", margin:0, fontFamily:"monospace" }}>
                         {formatDate(tx.CreatedAt)}

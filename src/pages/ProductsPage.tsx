@@ -19,6 +19,8 @@ export type RawEntry = any;
 
 export interface ShopEntry {
   regularPrice: number; finalPrice: number; offerId?: string;
+  /** When it leaves the shop (ISO). */
+  outDate?: string;
   itemDisplay: {
     name: string; type: string; image: string; vBucks: number;
     rarity: string; category: string;
@@ -101,6 +103,7 @@ const ProductsPage: React.FC = () => {
         const displayItem: ShopEntry = {
           regularPrice: entry.regularPrice ?? 0, finalPrice: entry.finalPrice ?? 0,
           offerId: entry.offerId,
+          outDate: typeof entry.outDate === "string" ? entry.outDate : undefined,
           itemDisplay: { name, type, image, vBucks: entry.finalPrice ?? 0, rarity, category, color, color2, color3, backgroundColor, backgroundColor2 },
         };
         if (!map[category]) map[category] = [];
@@ -269,11 +272,12 @@ const ProductsPage: React.FC = () => {
           initialCustomer={lastCustomer}
           onModeChange={setMode}
           onReceipt={setReceipt}
-          onClose={({ sentOfferIds, customer }) => {
+          onClose={({ sentOfferIds, scheduledOfferIds, customer }) => {
             setSendItems(null);
             if (customer) setLastCustomer(customer);
+            const handled = [...sentOfferIds, ...scheduledOfferIds];
+            if (handled.length) setCart(prev => prev.filter(i => !handled.includes(i.offerId!)));
             if (sentOfferIds.length) {
-              setCart(prev => prev.filter(i => !sentOfferIds.includes(i.offerId!)));
               fetchAccounts();
               refreshAlerts();
             }

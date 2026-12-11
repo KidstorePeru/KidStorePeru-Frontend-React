@@ -18,6 +18,10 @@ import { AccountAlertsProvider } from "./components/accounts/AccountAlerts";
 const DashboardPage = lazy(() => import("./pages/DashboardPage"));
 const ProductsPage = lazy(() => import("./pages/ProductsPage"));
 const CheckerPage = lazy(() => import("./pages/CheckerPage"));
+const ScheduledPage = lazy(() => import("./pages/ScheduledPage"));
+const CustomersPage = lazy(() => import("./pages/CustomersPage"));
+const CustomerProfilePage = lazy(() => import("./pages/CustomerProfilePage"));
+const ReportsPage = lazy(() => import("./pages/ReportsPage"));
 const UsersPage = lazy(() => import("./pages/UsersPage"));
 const OrdersPage = lazy(() => import("./pages/OrdersPage"));
 const AdminOrdersPage = lazy(() => import("./pages/AdminOrdersPage"));
@@ -83,6 +87,10 @@ const App = () => {
         <Route path="/dashboard" element={<ProtectedRoute isAuthenticated={isAuthenticated}><DashboardPage /></ProtectedRoute>} />
         <Route path="/gifts" element={<ProtectedRoute isAuthenticated={isAuthenticated}><ProductsPage /></ProtectedRoute>} />
         <Route path="/checker" element={<ProtectedRoute isAuthenticated={isAuthenticated}><CheckerPage /></ProtectedRoute>} />
+        <Route path="/scheduled" element={<ProtectedRoute isAuthenticated={isAuthenticated}><ScheduledPage /></ProtectedRoute>} />
+        <Route path="/customers" element={<ProtectedRoute isAuthenticated={isAuthenticated}><CustomersPage /></ProtectedRoute>} />
+        <Route path="/customers/:id" element={<ProtectedRoute isAuthenticated={isAuthenticated}><CustomerProfilePage /></ProtectedRoute>} />
+        <Route path="/reports" element={<ProtectedRoute isAuthenticated={isAuthenticated}><ReportsPage /></ProtectedRoute>} />
         {isAdmin && (<>
           <Route path="/usersadminaccounts" element={<ProtectedRoute isAuthenticated={isAuthenticated}><UsersPage /></ProtectedRoute>} />
           <Route path="/fortniteadminaccounts" element={<ProtectedRoute isAuthenticated={isAuthenticated}><FortniteAdminAccountsPage /></ProtectedRoute>} />

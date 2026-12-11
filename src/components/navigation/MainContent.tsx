@@ -1,6 +1,7 @@
 import React, { ReactNode } from 'react';
 import { useSidebar } from './SidebarContext';
 import AccountAlertBanner from '../accounts/AccountAlertBanner';
+import ScheduledAlertBanner from '../scheduled/ScheduledAlertBanner';
 
 const MainContent: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { isSidebarOpen, isMobile } = useSidebar();
@@ -12,6 +13,7 @@ const MainContent: React.FC<{ children: ReactNode }> = ({ children }) => {
       background:'var(--bg-base)', transition:'margin-left 0.3s ease, background 0.25s ease',
       fontFamily:"'Manrope',sans-serif", boxSizing:'border-box', minWidth: 0 }}>
       <AccountAlertBanner />
+      <ScheduledAlertBanner />
       {children}
     </div>
   );

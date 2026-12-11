@@ -1,8 +1,9 @@
 import React, { useState, useMemo } from "react";
 import { motion } from "framer-motion";
+import { Link } from "react-router-dom";
 import { Search, ChevronLeft, ChevronRight, X } from "lucide-react";
-import { Transaction, transactionKind } from "./types";
-import { formatSoles, RATE_LABEL } from "../../lib/pricing";
+import { isEpicId, saleCents, Transaction, transactionKind } from "./types";
+import { formatCents, RATE_LABEL } from "../../lib/pricing";
 import { VBUCK_ICON } from "../../lib/assets";
 
 interface Props {
@@ -12,15 +13,27 @@ interface Props {
 
 const ff = "'Manrope', sans-serif";
 const PAGE_SIZE = 20;
+const COLUMNS = "52px 1fr 150px 150px 120px 100px 140px";
+// Worker filter value for gifts sent before the web recorded who sent them.
+const NO_WORKER = "__none__";
 
 const OrdersTable: React.FC<Props> = ({ transactions, loading = false }) => {
   const [search, setSearch] = useState("");
   const [filterSender, setFilterSender] = useState("");
+  const [filterWorker, setFilterWorker] = useState("");
   const [page, setPage] = useState(1);
 
   // Listas únicas para filtros
   const senders = useMemo(() =>
     [...new Set(transactions.map(t => t.senderName).filter(Boolean))].sort() as string[],
+    [transactions]
+  );
+  const workers = useMemo(() =>
+    [...new Set(transactions.map(t => t.sentByName).filter(Boolean))].sort() as string[],
+    [transactions]
+  );
+  const unrecorded = useMemo(() =>
+    transactions.some(t => !t.sentByName && transactionKind(t.objectStoreID) === "gift"),
     [transactions]
   );
 
@@ -31,11 +44,14 @@ const OrdersTable: React.FC<Props> = ({ transactions, loading = false }) => {
       const matchSearch = !term ||
         tx.objectStoreName?.toLowerCase().includes(term) ||
         tx.receiverName?.toLowerCase().includes(term) ||
-        tx.senderName?.toLowerCase().includes(term);
+        tx.senderName?.toLowerCase().includes(term) ||
+        tx.sentByName?.toLowerCase().includes(term);
       const matchSender = !filterSender || tx.senderName === filterSender;
-      return matchSearch && matchSender;
+      const matchWorker = !filterWorker ||
+        (filterWorker === NO_WORKER ? !tx.sentByName && transactionKind(tx.objectStoreID) === "gift" : tx.sentByName === filterWorker);
+      return matchSearch && matchSender && matchWorker;
     });
-  }, [transactions, search, filterSender]);
+  }, [transactions, search, filterSender, filterWorker]);
 
   // Paginación
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
@@ -73,7 +89,7 @@ const OrdersTable: React.FC<Props> = ({ transactions, loading = false }) => {
           <Search size={13} color="var(--text-muted)"
             style={{ position: "absolute", left: "11px", top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }} />
           <input
-            type="text" placeholder="Buscar por regalo, receptor o cuenta..."
+            type="text" placeholder="Buscar por regalo, cliente, cuenta o trabajador..."
             value={search}
             onChange={e => { setSearch(e.target.value); resetPage(); }}
             style={{
@@ -103,10 +119,30 @@ const OrdersTable: React.FC<Props> = ({ transactions, loading = false }) => {
           {senders.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
 
+        {/* Filtro por trabajador (quién lo envió desde la web) */}
+        {(workers.length > 0 || filterWorker) && (
+          <select
+            value={filterWorker}
+            aria-label="Trabajador"
+            onChange={e => { setFilterWorker(e.target.value); resetPage(); }}
+            style={{
+              padding: "8px 12px", borderRadius: "9px",
+              background: "var(--bg-input)", border: `1px solid ${filterWorker ? "var(--accent)" : "var(--border)"}`,
+              color: filterWorker ? "var(--accent)" : "var(--text-muted)",
+              fontSize: "12px", fontFamily: ff, cursor: "pointer", outline: "none",
+              minWidth: "160px",
+            }}
+          >
+            <option value="">Todos los trabajadores</option>
+            {workers.map(w => <option key={w} value={w}>{w}</option>)}
+            {unrecorded && <option value={NO_WORKER}>Sin registro (ventas anteriores)</option>}
+          </select>
+        )}
+
         {/* Limpiar filtros */}
-        {(search || filterSender) && (
+        {(search || filterSender || filterWorker) && (
           <button
-            onClick={() => { setSearch(""); setFilterSender(""); resetPage(); }}
+            onClick={() => { setSearch(""); setFilterSender(""); setFilterWorker(""); resetPage(); }}
             style={{
               display: "flex", alignItems: "center", gap: "5px",
               padding: "8px 12px", borderRadius: "9px",
@@ -127,16 +163,16 @@ const OrdersTable: React.FC<Props> = ({ transactions, loading = false }) => {
 
       {/* On narrow screens the columns keep their width and the table scrolls sideways */}
       <div style={{ overflowX: "auto" }}>
-      <div style={{ minWidth: 780 }}>
+      <div style={{ minWidth: 900 }}>
       {/* Cabecera tabla */}
       <div style={{
         display: "grid",
-        gridTemplateColumns: "52px 1fr 150px 150px 100px 140px",
+        gridTemplateColumns: COLUMNS,
         padding: "10px 20px",
         background: "var(--bg-card)",
         borderBottom: "1px solid var(--border)",
       }}>
-        {["", "Regalo", "Cuenta origen", "Receptor", "Precio", "Fecha"].map(h => (
+        {["", "Regalo", "Cuenta origen", "Receptor", "Enviado por", "Precio", "Fecha"].map(h => (
           <span key={h} style={{
             fontSize: "10px", fontWeight: 700, color: "var(--text-muted)",
             letterSpacing: "0.08em", textTransform: "uppercase",
@@ -168,7 +204,7 @@ const OrdersTable: React.FC<Props> = ({ transactions, loading = false }) => {
               transition={{ duration: 0.12, delay: i * 0.01 }}
               style={{
                 display: "grid",
-                gridTemplateColumns: "52px 1fr 150px 150px 100px 140px",
+                gridTemplateColumns: COLUMNS,
                 padding: "10px 20px", alignItems: "center",
                 borderBottom: i < paginated.length - 1 ? "1px solid var(--border)" : "none",
                 transition: "background 0.15s",
@@ -199,6 +235,9 @@ const OrdersTable: React.FC<Props> = ({ transactions, loading = false }) => {
                 </p>
                 <p style={{ fontSize: "10px", color: "var(--text-muted)", margin: 0, fontFamily: "monospace" }}>
                   {tx.id.slice(0, 8)}…
+                  {tx.slotFreed && kind === "gift" && (
+                    <span title="Se devolvió su cupo de regalo; sigue contando como venta" style={{ marginLeft: "6px", fontFamily: ff, fontWeight: 600 }}>· cupo devuelto</span>
+                  )}
                 </p>
               </div>
 
@@ -218,20 +257,35 @@ const OrdersTable: React.FC<Props> = ({ transactions, loading = false }) => {
               </div>
 
               {/* Receptor */}
-              <div>
-                <span style={{
-                  fontSize: "12px", color: "#c084fc", fontWeight: 600,
-                  overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "block",
-                }}>
-                  {tx.receiverName || (kind === "game" ? "Jugador de Epic" : "—")}
-                </span>
+              <div style={{ minWidth: 0, paddingRight: "8px" }}>
+                {isEpicId(tx.receiverID) && kind !== "manual" ? (
+                  <Link to={`/customers/${tx.receiverID!.replace(/-/g, "").toLowerCase()}`} title="Ver la ficha del cliente" style={{
+                    fontSize: "12px", color: "var(--pink)", fontWeight: 600, textDecoration: "none",
+                    overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "block",
+                  }}>
+                    {tx.receiverName || (kind === "game" ? "Jugador de Epic" : "Cliente")}
+                  </Link>
+                ) : (
+                  <span style={{
+                    fontSize: "12px", color: "var(--pink)", fontWeight: 600,
+                    overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "block",
+                  }}>
+                    {tx.receiverName || (kind === "game" ? "Jugador de Epic" : "—")}
+                  </span>
+                )}
               </div>
+
+              {/* Enviado por (trabajador) */}
+              <span style={{ fontSize: "12px", color: tx.sentByName ? "var(--text-secondary)" : "var(--text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", paddingRight: "8px" }}
+                title={tx.sentByName ? undefined : kind === "gift" ? "Enviado antes de que la web guardara quién envía cada regalo" : undefined}>
+                {tx.sentByName || (kind === "gift" ? "Sin registro" : "—")}
+              </span>
 
               {/* Precio */}
               {manual ? (
                 <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>—</span>
               ) : (
-                <div title={RATE_LABEL}>
+                <div title={tx.priceCents != null ? "Precio guardado con la venta" : `Venta antigua: calculado con la tarifa actual (${RATE_LABEL})`}>
                   <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
                     <img src={VBUCK_ICON} style={{ width: "12px", height: "12px" }} alt="V-Bucks" />
                     <span style={{ fontSize: "13px", fontWeight: 700, color: priceColor }}>
@@ -239,7 +293,7 @@ const OrdersTable: React.FC<Props> = ({ transactions, loading = false }) => {
                     </span>
                   </div>
                   <p style={{ fontSize: "11px", fontWeight: 700, color: "var(--success)", margin: "2px 0 0" }}>
-                    {formatSoles(tx.finalPrice)}
+                    {formatCents(saleCents(tx))}
                   </p>
                 </div>
               )}

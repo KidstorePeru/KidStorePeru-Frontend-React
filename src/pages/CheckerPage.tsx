@@ -1,17 +1,17 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
-  UserSearch, Search, Loader2, CheckCircle, Hourglass, UserX, AlertTriangle, Link2Off,
-  Copy, Check, Gift, RefreshCw, X,
+  UserSearch, Search, Loader2, Copy, Check, Gift, RefreshCw, X,
 } from "lucide-react";
 import MainContent from "../components/navigation/MainContent";
 import Notice from "../components/common/Notice";
 import usePageTitle from "../hooks/usePageTitle";
 import useNow from "../hooks/useNow";
 import { useAccountAlerts } from "../components/accounts/AccountAlerts";
-import { CheckedAccount, checkCustomer, FriendCheck, FriendCheckError, canGiftNow } from "../lib/friendcheck";
+import { checkCustomer, FriendCheck, FriendCheckError, canGiftNow } from "../lib/friendcheck";
 import { humanDuration, shortDateTime, timeAgo } from "../lib/format";
+import StatusBadge from "../components/accounts/FriendStatusBadge";
 
 const ff = "'Manrope', sans-serif";
 const RECENT_KEY = "kidstore-checker-recent";
@@ -23,35 +23,6 @@ const readRecent = (): string[] => {
 };
 const saveRecent = (list: string[]) => {
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, MAX_RECENT))); } catch { /* storage blocked */ }
-};
-
-/** The status of one account as a coloured label (with a live countdown for "waiting"). */
-const StatusBadge: React.FC<{ acc: CheckedAccount; now: number }> = ({ acc, now }) => {
-  const base: React.CSSProperties = {
-    display: "inline-flex", alignItems: "center", gap: "5px", padding: "3px 9px", borderRadius: "7px",
-    fontSize: "11px", fontWeight: 700, lineHeight: 1.25, maxWidth: "100%",
-  };
-  if (acc.needsRelink) {
-    return <span style={{ ...base, color: "var(--danger)", background: "var(--danger-bg)", border: "1px solid var(--danger-border)" }}><Link2Off size={12} /> Desconectada</span>;
-  }
-  switch (acc.status) {
-    case "giftable":
-      return acc.remainingGifts > 0
-        ? <span style={{ ...base, color: "var(--success)", background: "var(--success-bg)", border: "1px solid var(--success-border)" }}><CheckCircle size={12} /> Puede regalar</span>
-        : <span style={{ ...base, color: "var(--warning)", background: "var(--warning-bg)", border: "1px solid var(--warning-border)" }}><Hourglass size={12} style={{ flexShrink: 0 }} /> Sin regalos hoy</span>;
-    case "waiting": {
-      const left = acc.giftableAt ? new Date(acc.giftableAt).getTime() - now : 0;
-      return left > 0
-        ? <span style={{ ...base, color: "var(--warning)", background: "var(--warning-bg)", border: "1px solid var(--warning-border)" }}><Hourglass size={12} /> Faltan {humanDuration(left)}</span>
-        : <span style={{ ...base, color: "var(--success)", background: "var(--success-bg)", border: "1px solid var(--success-border)" }}><CheckCircle size={12} /> Ya puede regalar</span>;
-    }
-    case "pending":
-      return <span title="El cliente envió la solicitud pero la cuenta no la aceptó (normalmente porque está llena de amigos)." style={{ ...base, color: "var(--danger)", background: "var(--danger-bg)", border: "1px solid var(--danger-border)" }}><AlertTriangle size={12} style={{ flexShrink: 0 }} /> Sin aceptar (llena)</span>;
-    case "none":
-      return <span style={{ ...base, color: "var(--text-muted)", background: "var(--bg-input)", border: "1px solid var(--border)" }}><UserX size={12} /> No la agregó</span>;
-    default:
-      return <span title={acc.problem} style={{ ...base, color: "var(--text-muted)", background: "var(--bg-input)", border: "1px solid var(--border)" }}><AlertTriangle size={12} /> Sin confirmar</span>;
-  }
 };
 
 const CheckerPage: React.FC = () => {
@@ -83,6 +54,18 @@ const CheckerPage: React.FC = () => {
       setError({ text: e.message, details: e.details });
     } finally { setLoading(false); }
   };
+
+  // Opened for a customer (e.g. from their profile): check them right away.
+  const location = useLocation();
+  useEffect(() => {
+    const who = (location.state as { customer?: string } | null)?.customer;
+    if (!who) return;
+    setName(who);
+    run(who);
+    navigate(location.pathname, { replace: true, state: null });
+    // once, on arrival
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // An account was linked again: check the same customer again.
   useEffect(() => {

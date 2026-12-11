@@ -12,7 +12,9 @@ export const RATE_SOLES_PER_100_PAVOS =
   Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : DEFAULT_SOLES_PER_100_PAVOS;
 
 // Money is handled in whole céntimos so sums never drift by floating point.
-const CENTS_PER_100_PAVOS = Math.round(RATE_SOLES_PER_100_PAVOS * 100);
+// Also sent to the backend, which values older sales (saved without their
+// price) with it.
+export const CENTS_PER_100_PAVOS = Math.round(RATE_SOLES_PER_100_PAVOS * 100);
 
 /** Price in céntimos (an integer) of `pavos` V-Bucks, rounded to the nearest céntimo. */
 export function pavosToCents(pavos: number): number {

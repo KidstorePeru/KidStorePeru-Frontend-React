@@ -53,6 +53,8 @@ export function receiptMeta(r: Receipt): ReceiptMeta {
 
 const FONT_UI = "Manrope, system-ui, sans-serif";
 const FONT_HEAD = "ReadexPro, Manrope, system-ui, sans-serif";
+/** The banner letters: Manrope's capital I is a plain bar, like the game's (ReadexPro's has serifs). */
+const FONT_BANNER = "Manrope, system-ui, sans-serif";
 
 const W = 400; // logical width; the picture is drawn at 3x so it stays sharp
 const SCALE = 3;
@@ -70,7 +72,9 @@ const GAME = {
 
 /** The game letters are slanted and narrower than the fonts of this project. */
 const SLANT = 0.2;
-const SQUEEZE = 0.82;
+const SQUEEZE = 0.93;
+/** Extra room between words: squeezed letters would leave the spaces too narrow. */
+const WORD_GAP = 1.5;
 
 const TOP_BAR_H = 44;
 const BAND_TILT = 3;
@@ -125,9 +129,12 @@ interface Word { t: string; c: string }
 
 /** Width a word will take once drawn (slanted letters are also narrower). */
 const wordWidth = (ctx: CanvasRenderingContext2D, t: string) => ctx.measureText(t).width * SQUEEZE;
+const spaceWidth = (ctx: CanvasRenderingContext2D) => wordWidth(ctx, " ") + WORD_GAP;
+const lineWidth = (ctx: CanvasRenderingContext2D, words: Word[]) =>
+  words.reduce((s, w) => s + wordWidth(ctx, w.t), 0) + spaceWidth(ctx) * (words.length - 1);
 
 function breakLines(ctx: CanvasRenderingContext2D, words: Word[], maxW: number): Word[][] {
-  const space = wordWidth(ctx, " ");
+  const space = spaceWidth(ctx);
   const lines: Word[][] = [[]];
   let w = 0;
   for (const word of words) {
@@ -142,8 +149,8 @@ function breakLines(ctx: CanvasRenderingContext2D, words: Word[], maxW: number):
 
 /** One line of slanted, heavy capitals centred on the picture; each word keeps its colour. */
 function drawSlanted(ctx: CanvasRenderingContext2D, words: Word[], baseline: number, capHeight: number, thickness: number) {
-  const space = wordWidth(ctx, " ");
-  const total = words.reduce((s, w) => s + wordWidth(ctx, w.t), 0) + space * (words.length - 1);
+  const space = spaceWidth(ctx);
+  const total = lineWidth(ctx, words);
   // the slant pushes the top of the letters to the right: pull the line back by half of it
   let x = (W - total) / 2 - (SLANT * capHeight) / 2;
   ctx.save();
@@ -173,7 +180,7 @@ function drawMonitor(ctx: CanvasRenderingContext2D, x: number, y: number) {
 
 /** Everything about the top of the picture that depends on the text, worked out before drawing. */
 interface Screen {
-  title: string;
+  title: Word[];
   titleSize: number;
   titleCap: number;
   subtitle: Word[][];
@@ -186,14 +193,14 @@ const SUB_LINE = 16;
 
 function measureScreen(ctx: CanvasRenderingContext2D, r: Receipt): Screen {
   const n = r.items.length;
-  const title = n === 1 ? "¡REGALO ENVIADO!" : "¡REGALOS ENVIADOS!";
+  const title: Word[] = (n === 1 ? "¡REGALO ENVIADO!" : "¡REGALOS ENVIADOS!").split(" ").map(t => ({ t, c: "#ffffff" }));
 
   // as large as the picture allows, up to the size of the game
   let titleSize = 36;
-  ctx.font = `700 ${titleSize}px ${FONT_HEAD}`;
-  while (titleSize > 20 && wordWidth(ctx, title) > W - 36) {
+  ctx.font = `700 ${titleSize}px ${FONT_BANNER}`;
+  while (titleSize > 20 && lineWidth(ctx, title) > W - 36) {
     titleSize -= 1;
-    ctx.font = `700 ${titleSize}px ${FONT_HEAD}`;
+    ctx.font = `700 ${titleSize}px ${FONT_BANNER}`;
   }
 
   const name = r.receiverName.toLocaleUpperCase("es");
@@ -204,7 +211,7 @@ function measureScreen(ctx: CanvasRenderingContext2D, r: Receipt): Screen {
     ...shown.split(/\s+/).filter(Boolean).map(t => ({ t, c: "#ffffff" })),
     { t: "CON", c: GAME.light }, { t: "ÉXITO!", c: GAME.light },
   ];
-  ctx.font = `700 ${SUB_SIZE}px ${FONT_HEAD}`;
+  ctx.font = `700 ${SUB_SIZE}px ${FONT_BANNER}`;
   const subtitle = breakLines(ctx, words, W - 44);
 
   const titleCap = titleSize * 0.7;
@@ -246,10 +253,10 @@ function drawScreen(ctx: CanvasRenderingContext2D, m: ReceiptMeta, s: Screen) {
   }
 
   // headline and sentence
-  ctx.font = `700 ${s.titleSize}px ${FONT_HEAD}`;
+  ctx.font = `700 ${s.titleSize}px ${FONT_BANNER}`;
   const titleBase = top + 22 + s.titleCap;
-  drawSlanted(ctx, [{ t: s.title, c: "#ffffff" }], titleBase, s.titleCap, 1.9);
-  ctx.font = `700 ${SUB_SIZE}px ${FONT_HEAD}`;
+  drawSlanted(ctx, s.title, titleBase, s.titleCap, 1.3);
+  ctx.font = `700 ${SUB_SIZE}px ${FONT_BANNER}`;
   s.subtitle.forEach((line, i) => drawSlanted(ctx, line, titleBase + 22 + i * SUB_LINE, SUB_SIZE * 0.7, 0.35));
 
   // the order number, where the game has its button

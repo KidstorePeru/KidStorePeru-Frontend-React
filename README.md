@@ -27,6 +27,28 @@ VITE_API_URL=http://localhost:8080
 
 The committed `.env` already targets the production backend.
 
+## Sending gifts
+
+- **Orders of several items**: the ＋ on a shop item adds it to the order (bar at
+  the bottom); "Enviar N regalos" sends them all to one customer, one by one,
+  with each item's result, and ends with one receipt picture of everything that
+  was sent (copy or download). Items that failed stay in the order.
+- **Who sends**: "Envío automático" lets the backend pick, for each item, an
+  account the customer added 48 h ago with a free slot and enough pavos (the
+  preview shows the plan, built in `src/lib/orderPlan.ts`); "Elegir cuenta"
+  sends everything from the selected account.
+- **Comprobador** (`/checker`): which accounts a customer has added, which can
+  gift now, how long the others still have to wait for the 48 h, requests not
+  accepted (full accounts), and which accounts to ask them to add.
+
+## Disconnected accounts
+
+`AccountAlertsProvider` (`src/components/accounts/AccountAlerts.tsx`) checks the
+accounts every minute on every page (also in a background tab). When Epic
+disconnects one (`needsRelink` from the API) there is a red banner on top of
+every page with a "Vincular de nuevo" button per account, a badge in the menu,
+"(⚠ n)" in the tab title, and optional desktop notifications.
+
 ## Prices in soles
 
 Every shop item, the gift confirmation, the history and the dashboard show the
@@ -59,7 +81,8 @@ src/lib/pricing.ts    soles price list (S/ 1.30 per 100 pavos)
 src/App.tsx           routing, session check, admin gating
 src/pages/            one file per screen
 src/components/        UI, grouped by feature
-src/hooks/            usePageTitle, usePolling (refresh while the tab is visible), useEscapeKey, useMediaQuery
+src/hooks/            usePageTitle, usePolling (refresh while the tab is visible), useNow, useEscapeKey, useMediaQuery
+src/lib/friendcheck.ts  POST /friendcheck client; orderPlan.ts plans who sends each item
 src/components/theme/  dark/light via CSS variables + localStorage
 ```
 

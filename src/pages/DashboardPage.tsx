@@ -13,13 +13,13 @@ import { Link } from "react-router-dom";
 import {
   LayoutDashboard, Gift, TrendingUp,
   Coins, Users, Trophy, Clock, ChevronRight,
-  CheckCircle, RefreshCw,
+  CheckCircle, RefreshCw, Link2Off,
 } from "lucide-react";
 
 const ff = "'Manrope', sans-serif";
 
 interface SessionPayload { admin?: boolean; exp: number; user_id: string; username: string; }
-interface Account { id:string; displayName:string; pavos:number; remainingGifts:number; }
+interface Account { id:string; displayName:string; pavos:number; remainingGifts:number; needsRelink?:boolean; }
 interface Transaction {
   ID:string; ObjectStoreID:string; SenderName:string; ReceiverName:string;
   ObjectStoreName:string; FinalPrice:number; GiftImage:string; CreatedAt:string;
@@ -129,7 +129,10 @@ const DashboardPage: React.FC = () => {
   const todayVb = todayTxs.reduce((s,t) => s + t.FinalPrice, 0);
   const yesterdayVb = yesterdayTxs.reduce((s,t) => s + t.FinalPrice, 0);
 
-  const readyAccounts = accounts.filter(a => (a.remainingGifts||0) > 0).length;
+  // Disconnected accounts cannot send anything until they are linked again.
+  const brokenAccounts = accounts.filter(a => a.needsRelink).length;
+  const readyAccounts = accounts.filter(a => !a.needsRelink && (a.remainingGifts||0) > 0).length;
+  const coolingAccounts = accounts.length - readyAccounts - brokenAccounts;
   const totalPavos = accounts.reduce((s,a) => s + (a.pavos||0), 0);
   const totalSlots = accounts.reduce((s,a) => s + (a.remainingGifts||0), 0);
   const totalVbucksSold = txs.reduce((s,t) => s + t.FinalPrice, 0);
@@ -222,7 +225,7 @@ const DashboardPage: React.FC = () => {
           <StatCard icon={<CheckCircle size={18} color="#10b981" />} label="Cuentas listas"
             value={accounts.length ? `${readyAccounts} / ${accounts.length}` : "—"}
             sub={accounts.length ? `${totalSlots} slots disponibles` : undefined}
-            trend={accounts.length ? (accounts.length - readyAccounts > 0 ? `${accounts.length - readyAccounts} en cooldown` : "Todas listas") : undefined}
+            trend={accounts.length ? (brokenAccounts > 0 ? `${brokenAccounts} desconectada${brokenAccounts === 1 ? "" : "s"}` : coolingAccounts > 0 ? `${coolingAccounts} en cooldown` : "Todas listas") : undefined}
             trendUp={readyAccounts === accounts.length && accounts.length > 0} accent="#10b981" />
           <StatCard icon={<Coins size={18} color="#fbbf24" />} label="V-Bucks en stock"
             value={totalPavos.toLocaleString()}
@@ -300,26 +303,30 @@ const DashboardPage: React.FC = () => {
                 </div>
                 <div style={{ display:"flex", justifyContent:"space-between", marginBottom:"14px" }}>
                   <span style={{ fontSize:"10px", color:"#10b981", fontWeight:600 }}>{readyAccounts} listas</span>
-                  <span style={{ fontSize:"10px", color:"var(--text-muted)" }}>{accounts.length - readyAccounts} en cooldown</span>
+                  <span style={{ fontSize:"10px", color: brokenAccounts ? "var(--danger)" : "var(--text-muted)" }}>
+                    {coolingAccounts} en cooldown{brokenAccounts ? ` · ${brokenAccounts} desconectada${brokenAccounts === 1 ? "" : "s"}` : ""}
+                  </span>
                 </div>
                 <div style={{ display:"flex", flexDirection:"column", gap:"1px" }}>
-                  {[...accounts].sort((a,b) => (b.remainingGifts||0)-(a.remainingGifts||0)).slice(0,5).map((acc,i) => {
-                    const ready = (acc.remainingGifts||0) > 0;
+                  {/* disconnected first: they need attention */}
+                  {[...accounts].sort((a,b) => (Number(!!b.needsRelink) - Number(!!a.needsRelink)) || (b.remainingGifts||0)-(a.remainingGifts||0)).slice(0,5).map((acc,i) => {
+                    const broken = !!acc.needsRelink;
+                    const ready = !broken && (acc.remainingGifts||0) > 0;
                     return (
                       <div key={acc.id} style={{ display:"flex", alignItems:"center", gap:"8px",
                         padding:"7px 0", borderBottom: i < 4 ? "1px solid var(--border)" : "none" }}>
                         <div style={{ width:"26px", height:"26px", borderRadius:"7px", flexShrink:0,
-                          background: ready ? "rgba(16,185,129,0.12)" : "rgba(251,191,36,0.1)",
+                          background: broken ? "var(--danger-bg)" : ready ? "rgba(16,185,129,0.12)" : "rgba(251,191,36,0.1)",
                           display:"flex", alignItems:"center", justifyContent:"center" }}>
-                          {ready ? <CheckCircle size={13} color="#10b981" /> : <Clock size={13} color="#fbbf24" />}
+                          {broken ? <Link2Off size={13} color="var(--danger)" /> : ready ? <CheckCircle size={13} color="#10b981" /> : <Clock size={13} color="#fbbf24" />}
                         </div>
                         <span style={{ flex:1, fontSize:"12px", fontWeight:600, color:"var(--text-primary)",
                           overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>
                           {acc.displayName}
                         </span>
                         <span style={{ fontSize:"11px", fontWeight:600,
-                          color: ready ? "#10b981" : "var(--text-muted)" }}>
-                          {acc.remainingGifts}/5
+                          color: broken ? "var(--danger)" : ready ? "#10b981" : "var(--text-muted)" }}>
+                          {broken ? "Desconectada" : `${acc.remainingGifts}/5`}
                         </span>
                       </div>
                     );

@@ -21,6 +21,11 @@ export type Account = {
     friendsFull?: boolean;
     /** False when the account has no permanent Epic credentials (fragile link). */
     deviceAuth?: boolean;
+    /** Epic rejected its credentials: it has to be linked again before it can be used. */
+    needsRelink?: boolean;
+    /** Epic's answer when that happened, and when it was first noticed (ISO). */
+    authError?: string;
+    authErrorAt?: string | null;
 };
 
 export type rawAccount = {
@@ -34,6 +39,9 @@ export type rawAccount = {
     friendsMax?: number;
     friendsFull?: boolean;
     deviceAuth?: boolean;
+    needsRelink?: boolean;
+    authError?: string;
+    authErrorAt?: string | null;
 };
 
 export type rawAccountResponse = {
@@ -54,4 +62,7 @@ export const mapAccount = (acc: rawAccount): Account => ({
     friendsFull: acc.friendsFull ?? false,
     // older backends do not send it: only an explicit false is treated as fragile
     deviceAuth: acc.deviceAuth,
+    needsRelink: acc.needsRelink ?? false,
+    authError: acc.authError ?? "",
+    authErrorAt: acc.authErrorAt ?? null,
 });

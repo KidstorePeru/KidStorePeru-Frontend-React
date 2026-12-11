@@ -1,12 +1,13 @@
 import React, { useState } from "react";
 import axios from "axios";
-import { RefreshCw, Plus } from "lucide-react";
+import { RefreshCw, Plus, Link2Off } from "lucide-react";
 import { Account } from "../accounts";
 import api from "../../lib/api";
 import { isFresh, timeAgo } from "../../lib/format";
 import FriendsBadge from "../accounts/FriendsBadge";
 import DeviceAuthBadge from "../accounts/DeviceAuthBadge";
 import GiftSlotStatusInline from "./GiftSlotStatusInline";
+import { useAccountAlerts } from "../accounts/AccountAlerts";
 
 interface AccountCardProps {
   account: Account;
@@ -22,6 +23,8 @@ const AccountCard: React.FC<AccountCardProps> = ({
 }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [refreshError, setRefreshError] = useState("");
+  const { relink, refresh: refreshAlerts } = useAccountAlerts();
+  const broken = !!account.needsRelink;
 
   const handleRefresh = async (e: React.MouseEvent) => {
     e.stopPropagation(); setIsLoading(true); setRefreshError("");
@@ -32,6 +35,7 @@ const AccountCard: React.FC<AccountCardProps> = ({
       console.error(err);
       const d = axios.isAxiosError(err) ? err.response?.data : null;
       setRefreshError(d?.needs_relink ? "Vuelve a vincular esta cuenta" : "No se pudo leer de Epic");
+      if (d?.needs_relink) { onRefresh?.(); refreshAlerts(); }
       setTimeout(() => setRefreshError(""), 6000);
     }
     finally { setIsLoading(false); }
@@ -45,23 +49,24 @@ const AccountCard: React.FC<AccountCardProps> = ({
 
   return (
     <div
-      onClick={onClick}
+      onClick={broken ? () => relink(account) : onClick}
       className="account-card"
+      title={broken ? "Epic cerró el vínculo de esta cuenta: haz clic para vincularla de nuevo" : undefined}
       style={{
         position: "relative", cursor: "pointer", borderRadius: "16px", padding: "14px",
         minHeight: "160px", transition: "all 0.2s",
-        background: selected ? "var(--accent-bg)" : "var(--bg-card)",
-        border: selected ? "1px solid var(--card-border-selected)" : "1px solid var(--border)",
+        background: broken ? "var(--danger-bg)" : selected ? "var(--accent-bg)" : "var(--bg-card)",
+        border: broken ? "1px solid var(--danger-border)" : selected ? "1px solid var(--card-border-selected)" : "1px solid var(--border)",
       }}
       onMouseEnter={e => {
-        if (!selected) {
+        if (!selected && !broken) {
           (e.currentTarget as HTMLElement).style.background = "var(--bg-card-hover)";
           (e.currentTarget as HTMLElement).style.borderColor = "var(--accent-border)";
           (e.currentTarget as HTMLElement).style.transform = "translateY(-2px)";
         }
       }}
       onMouseLeave={e => {
-        if (!selected) {
+        if (!selected && !broken) {
           (e.currentTarget as HTMLElement).style.background = "var(--bg-card)";
           (e.currentTarget as HTMLElement).style.borderColor = "var(--border)";
           (e.currentTarget as HTMLElement).style.transform = "translateY(0)";
@@ -94,6 +99,18 @@ const AccountCard: React.FC<AccountCardProps> = ({
         <h3 style={{ fontSize: "13px", fontWeight: 700, textAlign: "center", marginBottom: "8px", color: "var(--pink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           {account.displayName}
         </h3>
+
+        {broken && (
+          <div style={{ marginBottom: "8px", textAlign: "center" }}>
+            <p style={{ margin: "0 0 6px", fontSize: "11px", fontWeight: 700, color: "var(--danger)", display: "flex", alignItems: "center", justifyContent: "center", gap: "4px" }}>
+              <Link2Off size={12} /> Desconectada{account.authErrorAt ? ` ${timeAgo(account.authErrorAt)}` : ""}
+            </p>
+            <button onClick={e => { e.stopPropagation(); relink(account); }}
+              style={{ width: "100%", padding: "6px 8px", borderRadius: "8px", border: "none", background: "var(--danger)", color: "#fff", fontSize: "11px", fontWeight: 700, cursor: "pointer" }}>
+              Vincular de nuevo
+            </button>
+          </div>
+        )}
 
         <div style={{ display: "flex", alignItems: "center", gap: "5px", marginBottom: "4px" }} title={syncLabel}>
           <span style={{ fontSize: "13px" }}>🪙</span>

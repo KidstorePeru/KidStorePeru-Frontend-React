@@ -1,15 +1,17 @@
 import { useEffect } from "react";
-import { Menu, LogOut, Gamepad2, History, UserCheck, Gift, LayoutDashboard, X } from "lucide-react";
+import { Menu, LogOut, Gamepad2, History, UserCheck, Gift, LayoutDashboard, X, UserSearch } from "lucide-react";
 import { motion } from "framer-motion";
 import { Link, useLocation } from "react-router-dom";
 import imagotipo from "../../../assets/imagotipoo-kidstore.png";
 import { useSidebar } from "./SidebarContext";
 import ThemeToggle from "../theme/ThemeToggle";
 import useEscapeKey from "../../hooks/useEscapeKey";
+import { useAccountAlerts } from "../accounts/AccountAlerts";
 
 const ITEMS_ADMIN = [
   { name:"Dashboard", icon:LayoutDashboard, color:"#8B5CF6", href:"/dashboard" },
   { name:"Regalos", icon:Gift, color:"#8B5CF6", href:"/gifts" },
+  { name:"Comprobador", icon:UserSearch, color:"#14B8A6", href:"/checker" },
   { name:"Usuarios (Admin)", icon:UserCheck, color:"#FB923C", href:"/usersadminaccounts" },
   { name:"Cuentas Fortnite (Admin)", icon:Gamepad2, color:"#EC4899", href:"/fortniteadminaccounts" },
   { name:"Cuentas Fortnite", icon:Gamepad2, color:"#3B82F6", href:"/fortniteaccounts" },
@@ -19,6 +21,7 @@ const ITEMS_ADMIN = [
 const ITEMS_USER = [
   { name:"Dashboard", icon:LayoutDashboard, color:"#8B5CF6", href:"/dashboard" },
   { name:"Regalos", icon:Gift, color:"#8B5CF6", href:"/gifts" },
+  { name:"Comprobador", icon:UserSearch, color:"#14B8A6", href:"/checker" },
   { name:"Cuentas Fortnite", icon:Gamepad2, color:"#3B82F6", href:"/fortniteaccounts" },
   { name:"Historial", icon:History, color:"#F59E0B", href:"/transactionshistory" },
 ];
@@ -27,6 +30,10 @@ const Sidebar = ({ admin }: { admin: boolean }) => {
   const { isSidebarOpen, setIsSidebarOpen, isMobile, mobileMenuOpen, setMobileMenuOpen } = useSidebar();
   const location = useLocation();
   const ITEMS = admin ? ITEMS_ADMIN : ITEMS_USER;
+  // Disconnected accounts: a red badge on the accounts pages.
+  const brokenCount = useAccountAlerts().broken.length;
+  const badgeFor = (href: string) =>
+    brokenCount > 0 && (href === "/fortniteaccounts" || href === "/fortniteadminaccounts") ? brokenCount : 0;
 
   // On a phone the menu is a drawer: always shown expanded, closed after navigating.
   const expanded = isMobile || isSidebarOpen;
@@ -133,15 +140,25 @@ const Sidebar = ({ admin }: { admin: boolean }) => {
                   }}
                   onMouseEnter={e => { if (!isActive) (e.currentTarget as HTMLElement).style.background = "var(--bg-card-hover)"; }}
                   onMouseLeave={e => { if (!isActive) (e.currentTarget as HTMLElement).style.background = "transparent"; }}>
-                  <item.icon size={17}
-                    style={{ color: isActive ? item.color : "var(--text-muted)", flexShrink:0, transition:"color 0.15s" }} />
+                  <span style={{ position:"relative", display:"flex", flexShrink:0 }}>
+                    <item.icon size={17}
+                      style={{ color: isActive ? item.color : "var(--text-muted)", transition:"color 0.15s" }} />
+                    {!expanded && badgeFor(item.href) > 0 && (
+                      <span aria-hidden="true" style={{ position:"absolute", top:"-3px", right:"-4px", width:"8px", height:"8px", borderRadius:"50%", background:"var(--danger)", border:"1.5px solid var(--bg-sidebar)" }} />
+                    )}
+                  </span>
                   {expanded && (
                     <span style={{
                       fontSize:"13px", fontWeight: isActive ? 600 : 500,
                       color: isActive ? "var(--accent-light)" : "var(--text-secondary)",
-                      whiteSpace:"nowrap", overflow:"hidden", fontFamily:"'Manrope',sans-serif",
+                      whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis", minWidth:0, fontFamily:"'Manrope',sans-serif",
                     }}>
                       {item.name}
+                    </span>
+                  )}
+                  {expanded && badgeFor(item.href) > 0 && (
+                    <span title={`${badgeFor(item.href)} cuenta(s) desconectada(s)`} style={{ marginLeft:"auto", minWidth:"18px", height:"18px", padding:"0 5px", borderRadius:"9px", background:"var(--danger)", color:"#fff", fontSize:"10px", fontWeight:700, display:"flex", alignItems:"center", justifyContent:"center" }}>
+                      {badgeFor(item.href)}
                     </span>
                   )}
                 </motion.div>

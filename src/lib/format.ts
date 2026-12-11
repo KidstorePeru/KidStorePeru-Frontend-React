@@ -18,3 +18,26 @@ export function isFresh(iso?: string | null, maxMinutes = 90, now: number = Date
   const t = new Date(iso).getTime();
   return !Number.isNaN(t) && now - t <= maxMinutes * 60_000;
 }
+
+/** A wait such as "5 h 20 min", "12 min" or "menos de 1 min". */
+export function humanDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 60_000) return "menos de 1 min";
+  const totalMin = Math.floor(ms / 60_000);
+  const d = Math.floor(totalMin / 1440);
+  const h = Math.floor((totalMin % 1440) / 60);
+  const m = totalMin % 60;
+  if (d > 0) return h > 0 ? `${d} d ${h} h` : `${d} d`;
+  if (h > 0) return m > 0 ? `${h} h ${m} min` : `${h} h`;
+  return `${m} min`;
+}
+
+/** Day and time in Lima, e.g. "jue 14:30" (with the date when it is not this week). */
+export function shortDateTime(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const sameWeek = Math.abs(d.getTime() - Date.now()) < 6 * 86_400_000;
+  return d.toLocaleString("es-PE", sameWeek
+    ? { weekday: "short", hour: "2-digit", minute: "2-digit" }
+    : { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+}

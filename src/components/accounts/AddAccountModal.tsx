@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import axios from "axios";
 import api from "../../lib/api";
@@ -8,11 +8,13 @@ import useEscapeKey from "../../hooks/useEscapeKey";
 interface Props {
   onClose: () => void;
   onSuccess: () => void;
+  /** Linking an account again: the Epic account the operator has to sign in with. */
+  expectedName?: string;
 }
 
 const ff = "'Manrope', sans-serif";
 
-const AddAccountModal: React.FC<Props> = ({ onClose, onSuccess }) => {
+const AddAccountModal: React.FC<Props> = ({ onClose, onSuccess, expectedName }) => {
   const [step, setStep] = useState<1 | 2>(1);
   const [deviceCode, setDeviceCode] = useState<string | null>(null);
   const [userCode, setUserCode] = useState<string>("");
@@ -24,8 +26,16 @@ const AddAccountModal: React.FC<Props> = ({ onClose, onSuccess }) => {
   const [epicLink, setEpicLink] = useState("");
   // Set when the account was linked without permanent credentials.
   const [fragileLink, setFragileLink] = useState(false);
+  // Linking again with a different Epic account than the one asked for.
+  const [otherAccount, setOtherAccount] = useState("");
 
-  const finish = () => { onSuccess(); onClose(); };
+  // Runs once even if the auto-close timer and the button both fire.
+  const finished = useRef(false);
+  const finish = () => {
+    if (finished.current) return;
+    finished.current = true;
+    onSuccess(); onClose();
+  };
   useEscapeKey(() => (status === "success" ? finish() : onClose()));
 
   const apiMessage = (err: unknown, fallback: string) =>
@@ -66,12 +76,12 @@ const AddAccountModal: React.FC<Props> = ({ onClose, onSuccess }) => {
         } else {
           setMessage("Cuenta vinculada. Los pavos se leerán desde Epic en unos minutos (puedes sincronizarlos desde el botón + de la cuenta).");
         }
-        if (res.data.device_auth === false) {
-          // The account works for now, but needs the operator to read this: stay open.
-          setFragileLink(true);
-        } else {
-          setTimeout(finish, 2600);
-        }
+        const linkedName = String(res.data.username ?? "");
+        const wrongAccount = !!expectedName && !!linkedName && linkedName.toLowerCase() !== expectedName.toLowerCase();
+        if (wrongAccount) setOtherAccount(linkedName);
+        if (res.data.device_auth === false) setFragileLink(true);
+        // Anything the operator has to read keeps the window open.
+        if (!wrongAccount && res.data.device_auth !== false) setTimeout(finish, 2600);
       } else {
         setStatus("error");
       }
@@ -156,6 +166,12 @@ const AddAccountModal: React.FC<Props> = ({ onClose, onSuccess }) => {
               exit={{ opacity: 0, x: -10 }}
               transition={{ duration: 0.18 }}
             >
+              {expectedName && (
+                <div style={{ padding: "10px 12px", borderRadius: "10px", marginBottom: "16px", background: "var(--accent-bg)", border: "1px solid var(--accent-border)", fontSize: "12px", color: "var(--text-secondary)", lineHeight: 1.5 }}>
+                  Vas a volver a vincular <strong style={{ color: "var(--text-primary)" }}>{expectedName}</strong>. En la página de Epic inicia sesión <strong>con esa misma cuenta</strong>.
+                </div>
+              )}
+
               {/* Pasos informativos */}
               <div style={{ display: "flex", flexDirection: "column", gap: "12px", marginBottom: "24px" }}>
                 {[
@@ -219,7 +235,7 @@ const AddAccountModal: React.FC<Props> = ({ onClose, onSuccess }) => {
               transition={{ duration: 0.18 }}
             >
               <p style={{ fontSize: "13px", color: "var(--text-secondary)", marginBottom: "16px", textAlign: "center" }}>
-                Ingresa este código en la página de Epic Games que se abrió:
+                Ingresa este código en la página de Epic Games que se abrió{expectedName ? <> e inicia sesión con <strong style={{ color: "var(--text-primary)" }}>{expectedName}</strong></> : null}:
               </p>
 
               {/* Código de usuario */}
@@ -284,6 +300,13 @@ const AddAccountModal: React.FC<Props> = ({ onClose, onSuccess }) => {
                  status === "error" ? <><AlertCircle size={15} /> Error — reintentar</> :
                  <><CheckCircle size={15} /> Ya inicié sesión</>}
               </button>
+
+              {otherAccount && (
+                <div role="alert" style={{ display: "flex", gap: "8px", marginTop: "12px", padding: "10px 12px", borderRadius: "10px", background: "var(--warning-bg)", border: "1px solid var(--warning-border)", color: "var(--warning)", fontSize: "12px", lineHeight: 1.45 }}>
+                  <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: "1px" }} />
+                  <span>Se vinculó <strong>{otherAccount}</strong>, no {expectedName}. {expectedName} sigue desconectada: repite el proceso iniciando sesión en Epic con esa cuenta.</span>
+                </div>
+              )}
 
               {fragileLink && (
                 <div role="alert" style={{ display: "flex", gap: "8px", marginTop: "12px", padding: "10px 12px", borderRadius: "10px", background: "var(--warning-bg)", border: "1px solid var(--warning-border)", color: "var(--warning)", fontSize: "12px", lineHeight: 1.45 }}>

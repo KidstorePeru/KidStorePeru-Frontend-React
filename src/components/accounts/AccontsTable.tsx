@@ -1,12 +1,13 @@
 import React, { useState, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Search, Trash2, Gamepad2 } from "lucide-react";
+import { Search, Trash2, Gamepad2, Link2Off } from "lucide-react";
 import ConfirmModal from "../common/ConfirmModal";
 import { Account } from "./types";
 import GiftSlotStatusInline from "../products/GiftSlotStatusInline";
 import { isFresh, timeAgo } from "../../lib/format";
 import FriendsBadge from "./FriendsBadge";
 import DeviceAuthBadge from "./DeviceAuthBadge";
+import { useAccountAlerts } from "./AccountAlerts";
 
 interface Props {
   accounts: Account[];
@@ -25,6 +26,7 @@ const AccountsTable: React.FC<Props> = ({ accounts, onDelete, showGiftStatus = f
   const [searchTerm, setSearchTerm] = useState("");
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [confirmName, setConfirmName] = useState<string>("");
+  const { relink } = useAccountAlerts();
 
   const filtered = useMemo(() => {
     const t = searchTerm.toLowerCase();
@@ -135,6 +137,7 @@ const AccountsTable: React.FC<Props> = ({ accounts, onDelete, showGiftStatus = f
                 padding: "12px 20px", alignItems: "center",
                 borderBottom: i < filtered.length - 1 ? "1px solid var(--border)" : "none",
                 transition: "background 0.15s",
+                boxShadow: acc.needsRelink ? "inset 3px 0 0 var(--danger)" : "none",
               }}
               onMouseEnter={e => (e.currentTarget as HTMLElement).style.background = "var(--bg-card)"}
               onMouseLeave={e => (e.currentTarget as HTMLElement).style.background = "transparent"}
@@ -154,9 +157,15 @@ const AccountsTable: React.FC<Props> = ({ accounts, onDelete, showGiftStatus = f
                   <p style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)", margin: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {acc.displayName}
                   </p>
-                  <p style={{ fontSize: "10px", color: "var(--text-muted)", margin: 0 }}>
-                    ID: {acc.id?.slice(0, 8)}…
-                  </p>
+                  {acc.needsRelink ? (
+                    <p title={acc.authError ? `Epic: ${acc.authError}` : undefined} style={{ fontSize: "10px", color: "var(--danger)", fontWeight: 700, margin: 0, display: "flex", alignItems: "center", gap: "3px" }}>
+                      <Link2Off size={10} /> Desconectada{acc.authErrorAt ? ` ${timeAgo(acc.authErrorAt)}` : ""}
+                    </p>
+                  ) : (
+                    <p style={{ fontSize: "10px", color: "var(--text-muted)", margin: 0 }}>
+                      ID: {acc.id?.slice(0, 8)}…
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -194,7 +203,13 @@ const AccountsTable: React.FC<Props> = ({ accounts, onDelete, showGiftStatus = f
               )}
 
               {/* Acciones — paddingLeft para separarse del contenido de regalos */}
-              <div style={{ paddingLeft: "12px" }}>
+              <div style={{ paddingLeft: "12px", display: "flex", flexDirection: "column", gap: "6px", alignItems: "flex-start" }}>
+                {acc.needsRelink && (
+                  <button onClick={() => relink(acc)}
+                    style={{ display: "flex", alignItems: "center", gap: "5px", padding: "6px 10px", borderRadius: "8px", background: "var(--danger)", border: "none", color: "#fff", fontSize: "11px", fontWeight: 700, cursor: "pointer", fontFamily: ff, whiteSpace: "nowrap" as const }}>
+                    Vincular de nuevo
+                  </button>
+                )}
                 <button
                   onClick={() => handleDelete(acc.id, acc.displayName)}
                   style={{

@@ -1,17 +1,16 @@
-import React, { useEffect, useState, useCallback, useRef } from "react";
-import axios from "axios";
+import React, { useEffect, useState, useCallback, useRef, useMemo } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import api from "../lib/api";
 import ItemCard from "../components/products/ItemCard";
 import AccountCard from "../components/products/AccountCard";
-import GiftModal from "../components/products/GiftModal";
-import GiftSuccessModal from "../components/products/GiftSuccessModal";
 import PavosModal from "../components/products/PavosModal";
+import SendGiftsModal, { SendMode } from "../components/products/SendGiftsModal";
+import GiftReceiptModal, { Receipt } from "../components/products/GiftReceiptModal";
+import CartBar from "../components/products/CartBar";
 import { Account, mapAccount, rawAccountResponse } from "../components/accounts";
-import { Friend } from "../components/products/GiftModal";
+import { useAccountAlerts } from "../components/accounts/AccountAlerts";
 import MainContent from "../components/navigation/MainContent";
-import { Search, Loader2 } from "lucide-react";
-import { motion } from "framer-motion";
-import { GIFT_TIMEOUT_MS } from "../lib/api";
+import { Search, Wand2, Gamepad2 } from "lucide-react";
 import usePageTitle from "../hooks/usePageTitle";
 import useShopCountdown from "../hooks/useShopCountdown";
 import usePolling from "../hooks/usePolling";
@@ -31,31 +30,49 @@ export interface ShopEntry {
 const AUTO_REFRESH_INTERVAL = 60 * 1000; // 60 segundos
 const LIVE_SYNC_MIN_AGE = 60 * 1000; // no re-leer de Epic una cuenta leída hace menos de 1 min
 const SHOP_REFRESH_INTERVAL = 10 * 60 * 1000; // 10 min — cubre la rotación diaria de la tienda
+const MODE_KEY = "kidstore-send-mode";
+
+const readMode = (): SendMode => {
+  try { return localStorage.getItem(MODE_KEY) === "auto" ? "auto" : "manual"; } catch { return "manual"; }
+};
 
 // Isolated so the once-a-second tick re-renders only these few characters and
 // not the whole page (150+ item cards).
 const ShopCountdown: React.FC = () => <>{useShopCountdown()}</>;
 
+/** What the checker page passes when it sends the operator here. */
+interface ArrivalState { customer?: string; accountId?: string; auto?: boolean }
+
 const ProductsPage: React.FC = () => {
   usePageTitle("Regalos");
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { report, version, refresh: refreshAlerts } = useAccountAlerts();
 
   const [itemsByCategory, setItemsByCategory] = useState<Record<string, ShopEntry[]>>({});
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [accountsLoaded, setAccountsLoaded] = useState(false);
-  const [sending, setSending] = useState<{ item: string; receiver: string } | null>(null);
   const [selectedAccount, setSelectedAccount] = useState<Account | null>(null);
   const [selectedAccountPavos, setSelectedAccountPavos] = useState<Account | null>(null);
-  const [selectedItem, setSelectedItem] = useState<ShopEntry | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [loading, setLoading] = useState(true);
-  const [showGiftModal, setShowGiftModal] = useState(false);
   const [showPavosModal, setShowPavosModal] = useState(false);
-  const [showSuccessModal, setShowSuccessModal] = useState(false);
-  const [showErrorModal, setShowErrorModal] = useState(false);
-  const [lastGiftResponse, setLastGiftResponse] = useState<any>(null);
   const [shopError, setShopError] = useState(false);
   const [pickAccountHint, setPickAccountHint] = useState(false);
   const [lastRefreshed, setLastRefreshed] = useState<Date>(new Date());
+
+  // Sending: who sends (automatic or the chosen account), the order being put
+  // together, the items of the open send window, and the receipt to show.
+  const [mode, setModeState] = useState<SendMode>(readMode);
+  const [cart, setCart] = useState<ShopEntry[]>([]);
+  const [sendItems, setSendItems] = useState<ShopEntry[] | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [lastCustomer, setLastCustomer] = useState("");
+
+  const setMode = useCallback((m: SendMode) => {
+    setModeState(m);
+    try { localStorage.setItem(MODE_KEY, m); } catch { /* storage blocked */ }
+  }, []);
 
   const fetchShop = useCallback(async () => {
     try {
@@ -67,7 +84,8 @@ const ProductsPage: React.FC = () => {
       if (!Array.isArray(entries) || entries.length === 0) throw new Error("shop response without entries");
       const map: Record<string, ShopEntry[]> = {};
       entries.forEach((entry: any) => {
-        if (entry.giftable === false) return;
+        // Without an offer id Epic cannot be asked to gift it.
+        if (entry.giftable === false || !entry.offerId) return;
         const category = entry.layout?.name || "Otros";
         const item = entry.brItems?.[0] || entry.cars?.[0] || entry.instruments?.[0] || entry.tracks?.[0] || entry.legoKits?.[0];
         if (!item) return;
@@ -82,7 +100,7 @@ const ProductsPage: React.FC = () => {
         const backgroundColor2 = entry.colors?.color2 ? `#${entry.colors.color2}` : "";
         const displayItem: ShopEntry = {
           regularPrice: entry.regularPrice ?? 0, finalPrice: entry.finalPrice ?? 0,
-          offerId: entry.offerId ?? "unknown-offer",
+          offerId: entry.offerId,
           itemDisplay: { name, type, image, vBucks: entry.finalPrice ?? 0, rarity, category, color, color2, color3, backgroundColor, backgroundColor2 },
         };
         if (!map[category]) map[category] = [];
@@ -99,45 +117,49 @@ const ProductsPage: React.FC = () => {
     try {
       const res = await api.get("/fortniteaccountsofuser");
       const data: rawAccountResponse = res.data;
-      if (data.success && data.gameAccounts.length !== 0) {
-        const parsed: Account[] = data.gameAccounts.map(mapAccount).sort((a: Account, b: Account) => {
-          // Cuentas con slots disponibles primero, ordenadas de mayor a menor slots
-          const aRemaining = a.giftSlotStatus?.remaining_gifts ?? a.remainingGifts ?? 0;
-          const bRemaining = b.giftSlotStatus?.remaining_gifts ?? b.remainingGifts ?? 0;
-          const aReady = aRemaining > 0 ? 1 : 0;
-          const bReady = bRemaining > 0 ? 1 : 0;
-          if (aReady !== bReady) return bReady - aReady;
-          return bRemaining - aRemaining;
-        });
-        setAccounts(parsed);
-        setLastRefreshed(new Date());
-        setSelectedAccount(prev => {
-          if (!prev) return prev;
-          return parsed.find(a => a.id === prev.id) ?? prev;
-        });
-        setSelectedAccountPavos(prev => {
-          if (!prev) return prev;
-          return parsed.find(a => a.id === prev.id) ?? prev;
-        });
-      } else { setAccounts([]); }
+      const parsed: Account[] = (data.success ? data.gameAccounts ?? [] : []).map(mapAccount).sort((a: Account, b: Account) => {
+        // Usable accounts first, those with more free gift slots first;
+        // disconnected ones last.
+        if (!!a.needsRelink !== !!b.needsRelink) return a.needsRelink ? 1 : -1;
+        const aRemaining = a.giftSlotStatus?.remaining_gifts ?? a.remainingGifts ?? 0;
+        const bRemaining = b.giftSlotStatus?.remaining_gifts ?? b.remainingGifts ?? 0;
+        const aReady = aRemaining > 0 ? 1 : 0;
+        const bReady = bRemaining > 0 ? 1 : 0;
+        if (aReady !== bReady) return bReady - aReady;
+        return bRemaining - aRemaining;
+      });
+      setAccounts(parsed);
+      report(parsed);
+      setLastRefreshed(new Date());
+      // A selection that was removed, or that Epic disconnected, is dropped.
+      setSelectedAccount(prev => {
+        if (!prev) return prev;
+        const now = parsed.find(a => a.id === prev.id);
+        return now && !now.needsRelink ? now : null;
+      });
+      setSelectedAccountPavos(prev => {
+        if (!prev) return prev;
+        return parsed.find(a => a.id === prev.id) ?? prev;
+      });
     } catch (err) { console.error(err); }
     finally { setAccountsLoaded(true); }
-  }, []);
+  }, [report]);
 
   // Initial load, then poll accounts every 60s and re-fetch the shop every
   // 10 min so a stale offerId (after the daily rotation) can't cause a gift
   // that silently fails at Epic. Both pause while the tab is hidden.
-  useEffect(() => { fetchShop(); fetchAccounts(); }, [fetchShop, fetchAccounts]);
+  useEffect(() => { fetchShop(); }, [fetchShop]);
+  // (also after an account is linked again from the alert banner)
+  useEffect(() => { fetchAccounts(); }, [fetchAccounts, version]);
   usePolling(fetchAccounts, AUTO_REFRESH_INTERVAL);
   usePolling(fetchShop, SHOP_REFRESH_INTERVAL);
 
   // Keep the real pavos / gift slots live: while this page is open and visible,
   // ask the backend to re-read every account from Epic (one at a time, spaced
-  // out) when its last sync is older than a minute. Accounts Epic rejected
-  // (need re-linking) are skipped for 10 min so they don't retry forever.
+  // out) when its last sync is older than a minute. Disconnected accounts are
+  // skipped (they cannot be read until they are linked again).
   const accountsRef = useRef<Account[]>([]);
   accountsRef.current = accounts;
-  const relinkSkipUntil = useRef<Map<string, number>>(new Map());
   const liveSyncRunning = useRef(false);
 
   const liveSync = useCallback(async () => {
@@ -146,15 +168,15 @@ const ProductsPage: React.FC = () => {
     try {
       let touched = false;
       for (const acc of accountsRef.current) {
-        const skip = relinkSkipUntil.current.get(acc.id) ?? 0;
-        if (skip > Date.now()) continue;
+        if (acc.needsRelink) continue;
         const last = acc.pavosSyncedAt ? new Date(acc.pavosSyncedAt).getTime() : 0;
         if (Date.now() - last < LIVE_SYNC_MIN_AGE) continue;
         try {
           await api.post("/refreshpavos", { account_id: acc.id });
           touched = true;
         } catch (err: any) {
-          if (err?.response?.data?.needs_relink) relinkSkipUntil.current.set(acc.id, Date.now() + 10 * 60 * 1000);
+          // a newly disconnected account: show it right away
+          if (err?.response?.data?.needs_relink) touched = true;
         }
         await new Promise(r => setTimeout(r, 1000));
       }
@@ -170,48 +192,58 @@ const ProductsPage: React.FC = () => {
     // re-arm only when the set of accounts changes, not on every poll
   }, [accounts.length, liveSync]);
 
-  const handleItemClick = useCallback((item: ShopEntry) => {
-    if (!selectedAccount) {
-      setPickAccountHint(true);
-      setTimeout(() => setPickAccountHint(false), 4000);
-      return;
+  // Coming from the checker: remember the customer (and the account picked there).
+  useEffect(() => {
+    const st = location.state as ArrivalState | null;
+    if (!st) return;
+    if (st.customer) setLastCustomer(st.customer);
+    if (st.auto) setMode("auto");
+    if (st.accountId) {
+      setMode("manual");
+      setSelectedAccount(prev => accountsRef.current.find(a => a.id === st.accountId) ?? prev);
+      // the accounts may not be loaded yet: retried below once they are
     }
-    setSelectedItem(item); setShowGiftModal(true);
-  }, [selectedAccount]);
+    navigate(location.pathname, { replace: true, state: st.accountId ? { pendingAccount: st.accountId } : null });
+    // only on arrival
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    const pending = (location.state as { pendingAccount?: string } | null)?.pendingAccount;
+    if (!pending || accounts.length === 0) return;
+    const acc = accounts.find(a => a.id === pending);
+    if (acc && !acc.needsRelink) setSelectedAccount(acc);
+    navigate(location.pathname, { replace: true, state: null });
+  }, [accounts, location.state, location.pathname, navigate]);
 
-  const sendGift = async (recipient: Friend) => {
-    if (!selectedItem || !selectedAccount || sending) return;
-    try {
-      if (selectedAccount.giftSlotStatus && selectedAccount.giftSlotStatus.remaining_gifts <= 0) {
-        setLastGiftResponse({ success: false, error: "No hay slots disponibles." });
-        setShowErrorModal(true); return;
-      }
-      setSending({ item: selectedItem.itemDisplay.name, receiver: recipient.username });
-      const res = await api.post("/sendGift", {
-        account_id: selectedAccount.id, sender_username: selectedAccount.displayName,
-        receiver_id: recipient.id, receiver_username: recipient.username,
-        gift_id: selectedItem.offerId || "", gift_price: selectedItem.finalPrice,
-        gift_name: selectedItem.itemDisplay.name,
-        message: `¡Disfruta tu regalo de ${selectedAccount.displayName}!`,
-        gift_image: selectedItem.itemDisplay.image,
-      }, { timeout: GIFT_TIMEOUT_MS });
-      const data = res.data;
-      if (data.success === true) {
-        setLastGiftResponse({ ...data, sentAt: new Date().toISOString() }); setShowGiftModal(false); setShowSuccessModal(true); fetchAccounts();
-      } else { setLastGiftResponse(data); setShowErrorModal(true); }
-    } catch (err) {
-      const apiError = axios.isAxiosError(err) ? err.response?.data : null;
-      // No answer at all (connection lost / timeout): the gift may still have gone
-      // out, so do not invite an immediate retry that could send it twice.
-      setLastGiftResponse(apiError ?? {
-        success: false,
-        error: "No hubo respuesta del servidor.",
-        details: "El regalo pudo haberse enviado. Revisa el Historial y las cuentas antes de intentarlo de nuevo.",
-      });
-      setShowGiftModal(false); setShowErrorModal(true);
-    } finally {
-      setSending(null);
-    }
+  const needAccount = () => {
+    setPickAccountHint(true);
+    setTimeout(() => setPickAccountHint(false), 4000);
+  };
+
+  // "Regalar" on one item: send just that one.
+  const handleItemClick = useCallback((item: ShopEntry) => {
+    if (mode === "manual" && !selectedAccount) { needAccount(); return; }
+    setSendItems([item]);
+  }, [mode, selectedAccount]);
+
+  const toggleCart = useCallback((item: ShopEntry) => {
+    setCart(prev => prev.some(i => i.offerId === item.offerId)
+      ? prev.filter(i => i.offerId !== item.offerId)
+      : [...prev, item]);
+  }, []);
+  const cartIds = useMemo(() => new Set(cart.map(i => i.offerId)), [cart]);
+
+  const sendCart = () => {
+    if (cart.length === 0) return;
+    if (mode === "manual" && !selectedAccount) { needAccount(); return; }
+    setSendItems(cart);
+  };
+
+  const selectAccount = (account: Account) => {
+    // Picking an account means "send from this one".
+    if (selectedAccount?.id === account.id) { setSelectedAccount(null); return; }
+    setSelectedAccount(account);
+    setMode("manual");
   };
 
   const today = new Date();
@@ -221,23 +253,35 @@ const ProductsPage: React.FC = () => {
   // Formatear hora del último refresh
   const lastRefreshedStr = lastRefreshed.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
-  const overlayStyle: React.CSSProperties = {
-    position: "fixed", inset: 0, background: "rgba(0,0,0,0.55)",
-    display: "flex", alignItems: "center", justifyContent: "center",
-    zIndex: 50, padding: "16px", backdropFilter: "blur(5px)", fontFamily: "'Manrope',sans-serif",
-  };
-  const modalStyle: React.CSSProperties = {
-    background: "var(--bg-modal)", border: "1px solid var(--border)",
-    borderRadius: "20px", padding: "28px 24px", width: "100%",
-    transition: "background 0.25s, border-color 0.25s",
-  };
+  const modeBtn = (active: boolean): React.CSSProperties => ({
+    display: "flex", alignItems: "center", gap: "6px", padding: "7px 14px", borderRadius: "9px", border: "none",
+    cursor: "pointer", fontFamily: "'Manrope',sans-serif", fontSize: "12px", fontWeight: active ? 700 : 500,
+    background: active ? "var(--accent)" : "transparent", color: active ? "#fff" : "var(--text-secondary)",
+  });
 
   return (
     <MainContent>
-      {showGiftModal && selectedItem && selectedAccount && (
-        <GiftModal onClose={() => { setShowGiftModal(false); fetchAccounts(); }}
-          selectedItem={selectedItem} selectedAccount={selectedAccount} onSend={sendGift} />
+      {sendItems && (
+        <SendGiftsModal
+          items={sendItems}
+          mode={mode === "manual" && selectedAccount ? "manual" : "auto"}
+          account={selectedAccount}
+          initialCustomer={lastCustomer}
+          onModeChange={setMode}
+          onReceipt={setReceipt}
+          onClose={({ sentOfferIds, customer }) => {
+            setSendItems(null);
+            if (customer) setLastCustomer(customer);
+            if (sentOfferIds.length) {
+              setCart(prev => prev.filter(i => !sentOfferIds.includes(i.offerId!)));
+              fetchAccounts();
+              refreshAlerts();
+            }
+          }}
+        />
       )}
+
+      {receipt && <GiftReceiptModal receipt={receipt} onClose={() => setReceipt(null)} />}
 
       {showPavosModal && selectedAccountPavos && (
         <PavosModal
@@ -262,60 +306,13 @@ const ProductsPage: React.FC = () => {
         />
       )}
 
-      {sending && (
-        <div role="status" aria-live="polite" style={{ ...overlayStyle, zIndex: 70, background: "rgba(0,0,0,0.7)" }}>
-          <div style={{ ...modalStyle, maxWidth: "340px", textAlign: "center" }}>
-            <Loader2 size={30} color="var(--accent)" className="animate-spin" style={{ margin: "0 auto 14px", display: "block" }} />
-            <p style={{ fontFamily: "'ReadexPro',sans-serif", fontSize: "15px", fontWeight: 700, color: "var(--text-primary)", margin: "0 0 6px" }}>Enviando regalo…</p>
-            <p style={{ fontSize: "12px", color: "var(--text-secondary)", margin: "0 0 10px", lineHeight: 1.5 }}>
-              <strong>{sending.item}</strong> para <strong style={{ color: "var(--pink)" }}>{sending.receiver}</strong>
-            </p>
-            <p style={{ fontSize: "11px", color: "var(--text-muted)", margin: 0 }}>Puede tardar unos segundos. No cierres ni recargues la página.</p>
-          </div>
-        </div>
-      )}
-
-      {showErrorModal && (
-        <div style={overlayStyle}>
-          <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }}
-            style={{ ...modalStyle, maxWidth: "380px" }}>
-            <h2 style={{ fontFamily: "'ReadexPro',sans-serif", fontSize: "16px", color: "var(--danger)", marginBottom: "12px" }}>Error al enviar</h2>
-            <p style={{ color: "var(--text-secondary)", fontSize: "13px", marginBottom: lastGiftResponse?.details ? "8px" : "20px" }}>
-              {lastGiftResponse?.error || "No se pudo enviar el regalo."}
-            </p>
-            {lastGiftResponse?.details && (
-              <p style={{ color: "var(--text-muted)", fontSize: "12px", marginBottom: "20px", fontFamily: "monospace", wordBreak: "break-word" }}>
-                {lastGiftResponse.details}
-              </p>
-            )}
-            {lastGiftResponse?.needs_relink && (
-              <a href="/fortniteaccounts" style={{ display: "block", marginBottom: "16px", fontSize: "12px", color: "var(--accent)", textDecoration: "underline" }}>
-                Ir a Cuentas Fortnite para volver a vincularla
-              </a>
-            )}
-            <button onClick={() => setShowErrorModal(false)}
-              style={{ padding: "9px 20px", borderRadius: "9px", background: "var(--bg-card)", border: "1px solid var(--border)", color: "var(--text-secondary)", fontSize: "13px", cursor: "pointer", fontFamily: "'Manrope',sans-serif" }}>
-              Cerrar
-            </button>
-          </motion.div>
-        </div>
-      )}
-
-      {showSuccessModal && lastGiftResponse?.giftInfo && (
-        <GiftSuccessModal
-          giftInfo={lastGiftResponse.giftInfo}
-          sentAt={lastGiftResponse.sentAt}
-          onClose={() => setShowSuccessModal(false)}
-        />
-      )}
-
-      <div style={{ fontFamily: "'Manrope',sans-serif" }}>
+      <div style={{ fontFamily: "'Manrope',sans-serif", paddingBottom: cart.length ? "90px" : 0 }}>
         <section style={{ marginBottom: "32px" }}>
           {/* Header cuentas con indicador de auto-refresh */}
           <h1 style={{ fontFamily: "'ReadexPro',sans-serif", fontSize: "18px", fontWeight: 700, color: "var(--text-primary)", textAlign: "center", marginBottom: "4px" }}>
-            🛍️ Selecciona una cuenta
+            🛍️ {mode === "auto" ? "Tus cuentas" : "Selecciona una cuenta"}
           </h1>
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", marginBottom: "20px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", marginBottom: "12px", flexWrap: "wrap" }}>
             <p style={{ fontSize: "12px", color: "var(--text-muted)", margin: 0 }}>
               {accountsLoaded ? `${accounts.length} cuenta${accounts.length === 1 ? "" : "s"} disponible${accounts.length === 1 ? "" : "s"}` : "Cargando cuentas..."}
             </p>
@@ -329,14 +326,34 @@ const ProductsPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Who sends the gifts */}
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "6px", marginBottom: "16px" }}>
+            <div role="radiogroup" aria-label="Cuenta que envía los regalos"
+              style={{ display: "inline-flex", gap: "4px", padding: "3px", borderRadius: "11px", background: "var(--bg-card)", border: "1px solid var(--border)" }}>
+              <button role="radio" aria-checked={mode === "auto"} style={modeBtn(mode === "auto")} onClick={() => setMode("auto")}>
+                <Wand2 size={13} /> Envío automático
+              </button>
+              <button role="radio" aria-checked={mode === "manual"} style={modeBtn(mode === "manual")} onClick={() => setMode("manual")}>
+                <Gamepad2 size={13} /> Elegir cuenta
+              </button>
+            </div>
+            <p style={{ margin: 0, fontSize: "11px", color: "var(--text-muted)", textAlign: "center", maxWidth: "560px", lineHeight: 1.45 }}>
+              {mode === "auto"
+                ? "No hace falta elegir cuenta: al enviar, la web usa las cuentas que el cliente tiene agregadas hace 48 h y con regalos disponibles."
+                : selectedAccount
+                  ? <>Los regalos saldrán de <strong style={{ color: "var(--pink)" }}>{selectedAccount.displayName}</strong>. Toca otra cuenta para cambiarla.</>
+                  : "Toca la cuenta que enviará los regalos."}
+            </p>
+          </div>
+
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(160px,1fr))", gap: "12px" }}>
             {accounts.length > 0 ? (
               accounts.map(account => (
                 <AccountCard
                   key={account.id}
                   account={account}
-                  onClick={() => setSelectedAccount(account)}
-                  selected={selectedAccount?.id === account.id}
+                  onClick={() => selectAccount(account)}
+                  selected={mode === "manual" && selectedAccount?.id === account.id}
                   onRefresh={fetchAccounts}
                   showGiftStatus={true}
                   handleAddPavos={() => {
@@ -368,6 +385,9 @@ const ProductsPage: React.FC = () => {
               {" "}UTC
             </span>
           </div>
+          <p style={{ fontSize: "12px", color: "var(--text-muted)", margin: "10px 0 0" }}>
+            Toca <strong style={{ color: "var(--accent)" }}>＋</strong> en varios objetos para enviarlos juntos al mismo cliente, o «Regalar» para enviar uno solo.
+          </p>
           <style>{`@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.4}}`}</style>
         </section>
 
@@ -383,7 +403,7 @@ const ProductsPage: React.FC = () => {
 
         {pickAccountHint && (
           <p style={{ textAlign: "center", color: "var(--warning)", fontSize: "13px", marginTop: "-12px", marginBottom: "16px" }}>
-            Primero selecciona una cuenta arriba para poder enviar un regalo.
+            Selecciona arriba la cuenta que enviará los regalos, o activa «Envío automático».
           </p>
         )}
 
@@ -412,7 +432,8 @@ const ProductsPage: React.FC = () => {
                 </h3>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(150px,1fr))", gap: "12px" }}>
                   {filtered.map((item, idx) => (
-                    <ItemCard key={`${item.offerId}-${idx}`} item={item} onClick={handleItemClick} />
+                    <ItemCard key={`${item.offerId}-${idx}`} item={item} inCart={cartIds.has(item.offerId)}
+                      onClick={handleItemClick} onToggleCart={toggleCart} />
                   ))}
                 </div>
               </div>
@@ -420,6 +441,8 @@ const ProductsPage: React.FC = () => {
           })
         )}
       </div>
+
+      <CartBar items={cart} onSend={sendCart} onClear={() => setCart([])} onRemove={toggleCart} />
     </MainContent>
   );
 };

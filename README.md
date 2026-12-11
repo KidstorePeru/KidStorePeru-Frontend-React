@@ -33,6 +33,13 @@ The committed `.env` already targets the production backend.
   the bottom); "Enviar N regalos" sends them all to one customer, one by one,
   with each item's result, and ends with one receipt picture of everything that
   was sent (copy or download). Items that failed stay in the order.
+- **The receipt picture** is what the customer gets as proof, so it joins what
+  used to be two images: the top repeats the game's "¡REGALO ENVIADO!" screen
+  (blue band, the same wording, the sending account in the corner, the order
+  number where the game has its button) and below it come the items, who they
+  went to and when. The game screen is drawn by the web, not captured, because
+  gifts sent through Epic's API never show it. The preview in the window is the
+  same picture that is copied or downloaded (`src/lib/receiptImage.ts`).
 - **Who sends**: "Envío automático" lets the backend pick, for each item, an
   account the customer added 48 h ago with a free slot and enough pavos (the
   preview shows the plan, built in `src/lib/orderPlan.ts`); "Elegir cuenta"
@@ -112,6 +119,7 @@ src/hooks/            usePageTitle, usePolling (refresh while the tab is visible
 src/lib/friendcheck.ts  POST /friendcheck client; orderPlan.ts plans who sends each item
 src/lib/scheduled.ts  scheduled orders API and helpers; customers.ts, reports.ts the same for /customers and /reports
 src/lib/xlsx.ts       minimal .xlsx writer (zip + SpreadsheetML) used by the Excel export
+src/lib/receiptImage.ts  draws the receipt picture (game banner + items + details) on a canvas
 src/components/theme/  dark/light via CSS variables + localStorage
 ```
 
